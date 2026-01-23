@@ -101,14 +101,14 @@
             justify-content: center; 
             align-items: center;
             width: 100%;
-            padding: 0 10px; /* Padding seguro */
+            padding: 0 10px; 
             box-sizing: border-box;
         }
         
         .logo-img {
             max-width: 100%;
             height: auto;
-            max-height: 50px; /* Limite de altura para não quebrar layout */
+            max-height: 50px; 
             object-fit: contain;
         }
         
@@ -132,9 +132,18 @@
             overflow-y: auto; border-right: 1px solid #1a1a1a; padding: 0; z-index: 15;
         }
         .cat-header { 
-            padding: 30px 25px 15px 25px; font-size: 0.9rem; text-transform: uppercase; 
+            padding: 20px 25px; 
+            font-size: 0.9rem; text-transform: uppercase; 
             color: #555; font-weight: bold; letter-spacing: 1px; 
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid #1a1a1a;
         }
+        .search-trigger {
+            background: transparent; border: none; color: #666; cursor: pointer; font-size: 1rem;
+            padding: 5px; transition: color 0.2s;
+        }
+        .search-trigger:hover, .search-trigger:focus { color: var(--accent); }
+
         .cat-btn {
             background: transparent; color: #aaa; padding: 15px 25px; text-align: left; border: none; cursor: pointer;
             font-size: 1rem; transition: all 0.2s; border-left: 3px solid transparent;
@@ -156,8 +165,30 @@
         }
         .github-link:hover { color: white; }
 
+        /* SEARCH BAR */
+        #search-container {
+            display: none; 
+            margin: 0 40px 20px 40px;
+            position: relative;
+        }
+        #search-input {
+            width: 100%;
+            padding: 15px 20px;
+            padding-left: 50px;
+            background: #1a1a1a;
+            border: 2px solid transparent;
+            border-radius: 8px;
+            color: white;
+            font-size: 1.2rem;
+            box-sizing: border-box;
+        }
+        #search-input:focus { border-color: var(--accent); }
+        .search-icon-input {
+            position: absolute; left: 20px; top: 50%; transform: translateY(-50%); color: #666; font-size: 1.2rem;
+        }
+
         #content-area {
-            flex: 1; overflow-y: auto; padding: 30px 40px; 
+            flex: 1; overflow-y: auto; padding: 0 40px 30px 40px; 
             display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
             grid-auto-rows: min-content; gap: 20px; scroll-behavior: smooth; padding-bottom: 80px;
         }
@@ -339,7 +370,12 @@
         </nav>
 
         <div id="cat-list">
-            <div class="cat-header">Categorias</div>
+            <div class="cat-header">
+                <span>Categorias</span>
+                <button class="search-trigger focusable" onclick="showSearch()" title="Buscar">
+                    <i class="fas fa-search"></i>
+                </button>
+            </div>
             <div id="cat-list-content"></div>
         </div>
 
@@ -353,6 +389,13 @@
                     </a>
                 </div>
             </div>
+
+            <!-- SEARCH BAR -->
+            <div id="search-container">
+                <i class="fas fa-search search-icon-input"></i>
+                <input type="text" id="search-input" class="focusable" placeholder="Buscar..." onkeydown="handleSearchInput(event)">
+            </div>
+
             <div id="content-area">
                 <div class="empty-state">
                     <i class="fas fa-film"></i>
@@ -428,11 +471,6 @@
             
             // Se tiver usuário e senha na URL, tenta login automático
             if(userParam && passParam) {
-                // Tenta inferir se é um link de lista direto ou dados para API
-                // Para simplificar, assumimos Xtream padrão usando o host atual ou passado
-                // Se a URL for algo como 'get.php', o 'host' precisa ser extraído.
-                // Exemplo do usuário: https://z1play.xyz/get.php?username=...
-                
                 // Extrai o host base da URL atual se ela parecer uma API
                 let loginHost = hostParam;
                 if (window.location.href.includes('get.php')) {
@@ -470,6 +508,64 @@
             });
             populateSpeedTracks();
             populateVolumeControls();
+        }
+
+        function showSearch() {
+            // Oculta cat list e mostra input
+            // document.getElementById('cat-list').style.display = 'none'; // Não ocultar sidebar, apenas grid
+            const searchContainer = document.getElementById('search-container');
+            searchContainer.style.display = 'block';
+            
+            document.getElementById('page-title').innerText = `Busca em ${currentType === 'live' ? 'TV' : (currentType === 'movie' ? 'Filmes' : 'Séries')}`;
+            document.getElementById('content-area').innerHTML = ''; // Limpa grid
+            
+            setTimeout(() => document.getElementById('search-input').focus(), 100);
+        }
+
+        function handleSearchInput(e) {
+            if (e.key === 'Enter') {
+                const query = e.target.value;
+                if (query.length > 2) {
+                    performSearch(query);
+                }
+            }
+        }
+
+        async function performSearch(query) {
+            const container = document.getElementById('content-area');
+            container.innerHTML = '<p class="loading">Buscando...</p>';
+
+            let action = '';
+            if (currentType === 'live') action = 'get_live_streams';
+            if (currentType === 'movie') action = 'get_vod_streams';
+            if (currentType === 'series') action = 'get_series';
+
+            try {
+                const url = `${credentials.host}/player_api.php?username=${credentials.user}&password=${credentials.pass}&action=${action}`;
+                // Nota: Baixar TUDO pode ser lento.
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                const filtered = data.filter(item => item.name.toLowerCase().includes(query.toLowerCase()));
+                
+                // Remover duplicatas baseadas no ID (stream_id ou series_id)
+                const uniqueFiltered = filtered.filter((item, index, self) =>
+                    index === self.findIndex((t) => (
+                        (item.stream_id && t.stream_id === item.stream_id) || 
+                        (item.series_id && t.series_id === item.series_id) ||
+                        (item.title && t.title === item.title)
+                    ))
+                );
+
+                if (uniqueFiltered.length > 0) {
+                    renderItems(uniqueFiltered); 
+                } else {
+                    container.innerHTML = '<div class="empty-state"><p>Nenhum resultado encontrado.</p></div>';
+                }
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = '<p class="loading">Erro na busca.</p>';
+            }
         }
 
         // --- SISTEMA DE LOGIN COM ABAS ---
@@ -544,11 +640,6 @@
                     }
                 } else {
                     // Login M3U (Simulado: Apenas verifica se a URL responde)
-                    // Nota: Ler M3U completo e parsear é complexo para este escopo, 
-                    // aqui vamos apenas salvar a URL e assumir sucesso se fetch der ok (ou assumir direto).
-                    // Para o player funcionar totalmente com M3U puro, precisaríamos de um parser M3U -> JSON interno.
-                    // VOU SIMPLIFICAR: Se for M3U, vamos salvar e tentar carregar (assumindo que o backend proxy parseia ou que faremos parse localmente depois)
-                    // Por enquanto, vou validar se é uma URL válida.
                     
                     /* Parse M3U Básico seria necessário aqui se não houver backend */
                     alert("Aviso: O suporte a lista M3U pura requer um parser interno que não está totalmente implementado neste exemplo. O app espera estrutura Xtream JSON.");
@@ -630,6 +721,17 @@
         function initRemoteControl() {
             document.addEventListener('keydown', function(e) {
                 const key = e.keyCode;
+                // Busca Input Handler (se estiver focado)
+                if (document.activeElement.id === 'search-input') {
+                    if (key === KEYS.BACK || key === KEYS.BACK_PC || key === KEYS.ESC) {
+                        // Sai da busca, volta pro menu
+                        document.getElementById('search-container').style.display = 'none';
+                        document.querySelector('.cat-btn').focus();
+                        e.preventDefault();
+                    }
+                    return; // Deixa digitar
+                }
+
                 if(document.getElementById('player-modal').style.display === 'flex') {
                     handlePlayerKey(key, e); return;
                 }
@@ -746,6 +848,7 @@
         // --- APP FLOW (Xtream) ---
         async function loadCategoriesFlow(type, el) {
             currentType = type;
+            document.getElementById('search-container').style.display = 'none'; // Esconde busca ao mudar aba
             if(el) { document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active')); el.classList.add('active'); }
             document.getElementById('cat-list').style.display='flex';
             document.getElementById('cat-list-content').innerHTML='<p style="padding:20px; color:#555;">...</p>';
